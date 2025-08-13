@@ -13,10 +13,11 @@ android {
 
     defaultConfig {
         applicationId = "com.example.camerapreviewapp"
-        minSdk = 24
-        targetSdk = 36
+        minSdk = 19
+        targetSdk = 19
         versionCode = 1
         versionName = "1.0"
+        multiDexEnabled = true
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -24,7 +25,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            proguardFiles(
+            proguardFiles(implementation("androidx.multidex:multidex:2.0.1")
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
@@ -53,4 +54,5 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.3.1")
     implementation("androidx.camera:camera-lifecycle:1.3.1")
     implementation("androidx.camera:camera-view:1.3.1")
+    implementation("androidx.multidex:multidex:2.0.1")
 }

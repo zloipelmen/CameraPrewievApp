@@ -1,79 +1,54 @@
-package com.example.camerapreviewapp  // ← убедись, что это соответствует твоему пакету
+// 📄 MainActivity.kt — для Android 4.4.2 с использованием устаревшего Camera API
 
-import android.Manifest
-import android.content.pm.PackageManager
+package com.example.camerapreviewapp
+
+import android.app.Activity
+import android.hardware.Camera
 import android.os.Bundle
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
-import androidx.camera.core.CameraSelector
-import androidx.camera.core.Preview
-import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.view.PreviewView
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
 
-class MainActivity : AppCompatActivity() {
+@Suppress("DEPRECATION") // Подавляем предупреждения об устаревшем API
+class MainActivity : Activity(), SurfaceHolder.Callback {
 
-    private lateinit var previewView: PreviewView
+    private lateinit var surfaceView: SurfaceView
+    private lateinit var surfaceHolder: SurfaceHolder
+    private var camera: Camera? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        previewView = findViewById(R.id.previewView)
+        surfaceView = findViewById(R.id.surfaceView)
+        surfaceHolder = surfaceView.holder
+        surfaceHolder.addCallback(this)
+    }
 
-        if (allPermissionsGranted()) {
-            startCamera()
-        } else {
-            ActivityCompat.requestPermissions(
-                this,
-                arrayOf(Manifest.permission.CAMERA),
-                1001
-            )
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        try {
+            camera = Camera.open() // Открываем камеру
+            camera?.setPreviewDisplay(holder) // Устанавливаем отображение на SurfaceView
+            camera?.startPreview() // Запускаем предварительный просмотр
+        } catch (e: Exception) {
+            Toast.makeText(this, "Ошибка камеры: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
-    private fun allPermissionsGranted(): Boolean {
-        return ContextCompat.checkSelfPermission(
-            baseContext,
-            Manifest.permission.CAMERA
-        ) == PackageManager.PERMISSION_GRANTED
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        // При изменении экрана можно настроить параметры камеры, если нужно
     }
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        if (requestCode == 1001 && allPermissionsGranted()) {
-            startCamera()
-        } else {
-            Toast.makeText(this, "Камера не разрешена", Toast.LENGTH_SHORT).show()
-        }
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        camera?.stopPreview()
+        camera?.release()
+        camera = null
     }
 
-    private fun startCamera() {
-        val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
-
-        cameraProviderFuture.addListener({
-            val cameraProvider = cameraProviderFuture.get()
-
-            val preview = Preview.Builder().build().also {
-                it.setSurfaceProvider(previewView.surfaceProvider)
-            }
-
-            val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
-
-            try {
-                cameraProvider.unbindAll()
-                cameraProvider.bindToLifecycle(
-                    this, cameraSelector, preview
-                )
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-
-        }, ContextCompat.getMainExecutor(this))
+    override fun onPause() {
+        super.onPause()
+        camera?.stopPreview()
+        camera?.release()
+        camera = null
     }
 }
