@@ -20,4 +20,13 @@ dependencyResolutionManagement {
     }
 }
 include(":app", ":libstreaming")
+include(
+    ":external:rtmpclient:common",
+    ":external:rtmpclient:encoder",
+    ":external:rtmpclient:rtmp",
+    ":external:rtmpclient:rtsp",
+    ":external:rtmpclient:srt",
+    ":external:rtmpclient:udp",
+    ":external:rtmpclient:library"
+)
 rootProject.name = "CameraPreviewApp"

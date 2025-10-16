@@ -30,6 +30,13 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
     private lateinit var bitratePanel: LinearLayout
     private lateinit var seekBitrate: SeekBar
     private lateinit var txtBitrate: TextView
+
+    // UI для сетевого шейпера
+    private lateinit var btnTx: Button
+    private lateinit var txPanel: LinearLayout
+    private lateinit var seekTx: SeekBar
+    private lateinit var txtTx: TextView
+
     private lateinit var rtmpCamera2: RtmpCamera2
 
     private var isStreaming = false
@@ -37,8 +44,9 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
     private val handler = Handler(Looper.getMainLooper())
     private var isChangingQuality = false
     private var isBitratePanelVisible = false
+    private var isTxPanelVisible = false
 
-    private val rtmpUrl = "rtmp://192.168.77.226:1935/live/stream" // замени IP при необходимости
+    private val rtmpUrl = "rtmp://192.168.77.226:1935/live/stream"
 
     // Профили качества (только разрешение; битрейт общий и задаётся ползунком)
     private enum class VideoQuality(val w: Int, val h: Int) {
@@ -54,6 +62,12 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
     private val DEFAULT_BITRATE = 2_500_000 // стартовое значение по умолчанию
     private var currentBitrate = DEFAULT_BITRATE
 
+    // Ограничение сетевой передачи (TX shaper)
+    private val minTxLimit = 300_000   // 300 Кбит/с
+    private val maxTxLimit = 10_000_000 // 10 Мбит/с (практически без ограничений)
+    private val DEFAULT_TX_LIMIT = maxTxLimit
+    private var currentTxLimit = DEFAULT_TX_LIMIT
+
     @SuppressLint("MissingInflatedId")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,9 +81,18 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         seekBitrate = findViewById(R.id.seekBitrate)
         txtBitrate = findViewById(R.id.txtBitrate)
 
+        btnTx = findViewById(R.id.btnTx)
+        txPanel = findViewById(R.id.txPanel)
+        seekTx = findViewById(R.id.seekTx)
+        txtTx = findViewById(R.id.txtTx)
+
         // Кнопка показа/скрытия панели битрейта
         bitratePanel.visibility = View.GONE
         btnBitrate.setOnClickListener { toggleBitratePanel() }
+
+        // Кнопка показа/скрытия панели TX шейпера
+        txPanel.visibility = View.GONE
+        btnTx.setOnClickListener { toggleTxPanel() }
 
         // Инициализация слайдера битрейта
         val maxProgress = (maxBitrate - minBitrate) / 1000 // шаг 1 Кбит/с
@@ -89,6 +112,24 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
             }
         })
 
+        // Инициализация слайдера сетевого лимита
+        val maxTxProgress = (maxTxLimit - minTxLimit) / 1000
+        seekTx.max = maxTxProgress
+        seekTx.progress = ((currentTxLimit - minTxLimit).coerceAtLeast(0)) / 1000
+        updateTxLabel(currentTxLimit)
+        seekTx.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val bps = minTxLimit + progress * 1000
+                updateTxLabel(bps)
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                val progress = seekBar?.progress ?: 0
+                val bps = minTxLimit + progress * 1000
+                applyTxLimit(bps)
+            }
+        })
+
         // Ждём валидный Surface у OpenGlView
         openGlView.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
@@ -100,6 +141,12 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         })
 
         rtmpCamera2 = RtmpCamera2(openGlView, this)
+        // Enable detailed logs and use JAVA socket (avoids Ktor ClosedByteChannel issues)
+        runCatching {
+            val sc = rtmpCamera2.getStreamClient()
+            sc.setLogs(true)
+            sc.setSocketType(com.pedro.common.socket.base.SocketType.JAVA)
+        }
 
         ensurePermissionsThenStartPreview()
 
@@ -117,6 +164,10 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
 
     private fun toggleBitratePanel() {
         if (isBitratePanelVisible) hideBitratePanel() else showBitratePanel()
+    }
+
+    private fun toggleTxPanel() {
+        if (isTxPanelVisible) hideTxPanel() else showTxPanel()
     }
 
     private fun showBitratePanel() {
@@ -147,6 +198,33 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
             .start()
     }
 
+    private fun showTxPanel() {
+        isTxPanelVisible = true
+        txPanel.clearAnimation()
+        txPanel.visibility = View.VISIBLE
+        txPanel.alpha = 0f
+        txPanel.post {
+            val h = txPanel.height.coerceAtLeast(1)
+            txPanel.translationY = -h.toFloat()
+            txPanel.animate()
+                .translationY(0f)
+                .alpha(1f)
+                .setDuration(200)
+                .start()
+        }
+    }
+
+    private fun hideTxPanel() {
+        isTxPanelVisible = false
+        val h = txPanel.height.coerceAtLeast(1)
+        txPanel.animate()
+            .translationY(-h.toFloat())
+            .alpha(0f)
+            .setDuration(200)
+            .withEndAction { txPanel.visibility = View.GONE }
+            .start()
+    }
+
     private fun applyBitrateLimit(newBitrate: Int) {
         val clamped = newBitrate.coerceIn(minBitrate, maxBitrate)
         currentBitrate = clamped
@@ -167,6 +245,22 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
             }
         }
         updateBitrateLabel(currentBitrate)
+    }
+
+    private fun updateTxLabel(bps: Int) {
+        val mbps = bps / 1_000_000.0
+        val text = if (mbps >= 1) String.format("Лимит сети: %.1f Мбит/с", mbps) else String.format("Лимит сети: %d Кбит/с", bps / 1000)
+        txtTx.text = text
+    }
+
+    private fun applyTxLimit(newLimit: Int) {
+        val clamped = newLimit.coerceIn(minTxLimit, maxTxLimit)
+        currentTxLimit = clamped
+        runCatching {
+            rtmpCamera2.getStreamClient().setNetworkRateLimit(clamped.toLong())
+        }
+        updateTxLabel(currentTxLimit)
+        Toast.makeText(this, "Сетевой лимит: ${clamped / 1000} Кбит/с", Toast.LENGTH_SHORT).show()
     }
 
     private fun reprepareWithNewBitrate() {
@@ -244,6 +338,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         }
         if (!rtmpCamera2.isStreaming) {
             rtmpCamera2.startStream(rtmpUrl)
+            // применим текущий TX лимит (вступит в силу после рукопожатия)
+            runCatching { rtmpCamera2.getStreamClient().setNetworkRateLimit(currentTxLimit.toLong()) }
             isStreaming = true
             startStopButton.text = "Остановить трансляцию"
         }
@@ -330,6 +426,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
     }
 
     override fun onConnectionSuccess() {
+        // как только опубликовались — включаем текущий сетевой лимит
+        runCatching { rtmpCamera2.getStreamClient().setNetworkRateLimit(currentTxLimit.toLong()) }
         runOnUiThread { Toast.makeText(this, "Стрим идёт", Toast.LENGTH_SHORT).show() }
     }
 
