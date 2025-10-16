@@ -14,32 +14,33 @@
         android:layout_width="231dp"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
-        android:layout_margin="16dp"
+        android:layout_marginBottom="35dp"
         android:text="Старт трансляции" />
 
+    <!-- Кнопка вызова панели битрейта -->
     <Button
         android:id="@+id/btnQuality"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="top|center_horizontal"
-        android:layout_margin="16dp"
+        android:layout_gravity="top|left"
+        android:layout_marginTop="50dp"
         android:text="Качество" />
 
-    <!-- Кнопка вызова панели битрейта -->
+    <!-- Панель ограничения пропускной способности (скрыта по умолчанию) -->
     <Button
         android:id="@+id/btnBitrate"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|end"
-        android:layout_margin="16dp"
-        android:text="Битрейт Видео" />
+        android:layout_marginTop="50dp"
+        android:text="БтР Видео" />
 
-    <!-- Панель ограничения пропускной способности (скрыта по умолчанию) -->
     <LinearLayout
         android:id="@+id/bitratePanel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="top"
+        android:layout_marginTop="90dp"
         android:orientation="vertical"
         android:padding="12dp"
         android:background="#66000000"
