@@ -17,11 +17,36 @@
         android:layout_margin="16dp"
         android:text="Старт трансляции" />
 
+    <!-- Панель ограничения пропускной способности -->
     <Button
         android:id="@+id/btnQuality"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Качество"
         android:layout_gravity="top|center_horizontal"
-        android:layout_margin="16dp"/>
+        android:layout_margin="16dp"
+        android:text="Качество" />
+
+    <LinearLayout
+        android:id="@+id/bitratePanel"
+        android:layout_width="298dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:layout_margin="60dp"
+        android:background="#66000000"
+        android:orientation="vertical"
+        android:padding="12dp">
+
+        <TextView
+            android:id="@+id/txtBitrate"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Битрейт: —"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp" />
+
+        <SeekBar
+            android:id="@+id/seekBitrate"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+    </LinearLayout>
 </FrameLayout>

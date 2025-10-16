@@ -10,6 +10,8 @@ import android.view.SurfaceHolder
 import android.widget.Button
 import android.widget.Toast
 import android.app.AlertDialog
+import android.widget.SeekBar
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -22,6 +24,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
     private lateinit var openGlView: OpenGlView
     private lateinit var startStopButton: Button
     private lateinit var btnQuality: Button
+    private lateinit var seekBitrate: SeekBar
+    private lateinit var txtBitrate: TextView
     private lateinit var rtmpCamera2: RtmpCamera2
 
     private var isStreaming = false
@@ -29,15 +33,21 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
     private val handler = Handler(Looper.getMainLooper())
     private var isChangingQuality = false
 
-    private val rtmpUrl = "rtmp://192.168.77.226/live/stream" // замени IP при необходимости
+    private val rtmpUrl = "rtmp://192.168.77.226:1935/live/stream" // замени IP при необходимости
 
-    // Профили качества
-    private enum class VideoQuality(val w: Int, val h: Int, val bitrate: Int) {
-        P480(640, 480, 1_200_000),
-        P720(1280, 720, 2_500_000),
-        P1080(1920, 1080, 3_500_000)
+    // Профили качества (только разрешение; битрейт общий и задаётся ползунком)
+    private enum class VideoQuality(val w: Int, val h: Int) {
+        P480(640, 480),
+        P720(1280, 720),
+        P1080(1920, 1080)
     }
     private var currentQuality: VideoQuality = VideoQuality.P720
+
+    // Движок ограничения пропускной способности
+    private val minBitrate = 300_000  // 300 Кбит/с
+    private val maxBitrate = 5_000_000 // 5 Мбит/с
+    private val DEFAULT_BITRATE = 2_500_000 // стартовое значение по умолчанию
+    private var currentBitrate = DEFAULT_BITRATE
 
     @SuppressLint("MissingInflatedId")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,6 +57,26 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         openGlView = findViewById(R.id.openGlView)
         startStopButton = findViewById(R.id.startStopButton)
         btnQuality = findViewById(R.id.btnQuality)
+        seekBitrate = findViewById(R.id.seekBitrate)
+        txtBitrate = findViewById(R.id.txtBitrate)
+
+        // Инициализация слайдера битрейта
+        val maxProgress = (maxBitrate - minBitrate) / 1000 // шаг 1 Кбит/с
+        seekBitrate.max = maxProgress
+        seekBitrate.progress = ((currentBitrate - minBitrate).coerceAtLeast(0)) / 1000
+        updateBitrateLabel(currentBitrate)
+        seekBitrate.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val bps = minBitrate + progress * 1000
+                updateBitrateLabel(bps)
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                val progress = seekBar?.progress ?: 0
+                val bps = minBitrate + progress * 1000
+                applyBitrateLimit(bps)
+            }
+        })
 
         // Ждём валидный Surface у OpenGlView
         openGlView.holder.addCallback(object : SurfaceHolder.Callback {
@@ -66,6 +96,54 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
             if (isStreaming) stopStream() else startStream()
         }
         btnQuality.setOnClickListener { showQualityDialog() }
+    }
+    // ------------ БИТРЕЙТ ----------------
+    private fun updateBitrateLabel(bps: Int) {
+        val mbps = bps / 1_000_000.0
+        val text = if (mbps >= 1) String.format("Битрейт: %.1f Мбит/с", mbps) else String.format("Битрейт: %d Кбит/с", bps / 1000)
+        txtBitrate.text = text
+    }
+
+    private fun applyBitrateLimit(newBitrate: Int) {
+        val clamped = newBitrate.coerceIn(minBitrate, maxBitrate)
+        currentBitrate = clamped
+        if (isStreaming) {
+            // Пытаемся изменить битрейт на лету через метод библиотеки, если он есть
+            val method = rtmpCamera2.javaClass.methods.firstOrNull {
+                it.name == "setVideoBitrateOnFly" && it.parameterTypes.size == 1
+            }
+            if (method != null) {
+                try {
+                    method.invoke(rtmpCamera2, clamped)
+                    Toast.makeText(this, "Ограничение: ${clamped / 1000} Кбит/с", Toast.LENGTH_SHORT).show()
+                } catch (_: Throwable) {
+                    reprepareWithNewBitrate()
+                }
+            } else {
+                reprepareWithNewBitrate()
+            }
+        }
+        updateBitrateLabel(currentBitrate)
+    }
+
+    private fun reprepareWithNewBitrate() {
+        Toast.makeText(this, "Перезапуск с новым битрейтом", Toast.LENGTH_SHORT).show()
+        val wasStreaming = isStreaming
+        if (rtmpCamera2.isStreaming) {
+            rtmpCamera2.stopStream()
+            isStreaming = false
+        }
+        val okV = rtmpCamera2.prepareVideo(
+            currentQuality.w, currentQuality.h,
+            30, currentBitrate,
+            2, 90
+        )
+        val okA = rtmpCamera2.prepareAudio(128 * 1024, 44100, true)
+        if (okV && okA && wasStreaming) {
+            rtmpCamera2.startStream(rtmpUrl)
+            isStreaming = true
+            startStopButton.text = "Остановить трансляцию"
+        }
     }
 
     // ---------- Разрешения / превью ----------
@@ -112,7 +190,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
     private fun startStream() {
         val okV = rtmpCamera2.prepareVideo(
             currentQuality.w, currentQuality.h,
-            30, currentQuality.bitrate,
+            30, currentBitrate,
             2,  // I-кадр ~ каждые 2 сек
             90  // 90 = портрет
         )
@@ -135,7 +213,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         Toast.makeText(this, "Трансляция остановлена", Toast.LENGTH_SHORT).show()
     }
 
-    // ---------- Выбор и применение качества ----------
+    // ---------- Выбор и применение качества (разрешение) ----------
     private fun showQualityDialog() {
         val items = arrayOf("480p", "720p", "1080p")
         AlertDialog.Builder(this)
@@ -169,7 +247,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
 
         val okV = rtmpCamera2.prepareVideo(
             currentQuality.w, currentQuality.h,
-            30, currentQuality.bitrate,
+            30, currentBitrate,
             2, 90
         )
         val okA = rtmpCamera2.prepareAudio(128 * 1024, 44100, true)
