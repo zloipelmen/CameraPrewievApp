@@ -17,7 +17,6 @@
         android:layout_margin="16dp"
         android:text="Старт трансляции" />
 
-    <!-- Панель ограничения пропускной способности -->
     <Button
         android:id="@+id/btnQuality"
         android:layout_width="wrap_content"
@@ -26,23 +25,33 @@
         android:layout_margin="16dp"
         android:text="Качество" />
 
+    <!-- Кнопка вызова панели битрейта -->
+    <Button
+        android:id="@+id/btnBitrate"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_margin="16dp"
+        android:text="Битрейт Видео" />
+
+    <!-- Панель ограничения пропускной способности (скрыта по умолчанию) -->
     <LinearLayout
         android:id="@+id/bitratePanel"
-        android:layout_width="298dp"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="top"
-        android:layout_margin="60dp"
-        android:background="#66000000"
         android:orientation="vertical"
-        android:padding="12dp">
+        android:padding="12dp"
+        android:background="#66000000"
+        android:visibility="gone">
 
         <TextView
             android:id="@+id/txtBitrate"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Битрейт: —"
             android:textColor="#FFFFFF"
-            android:textSize="14sp" />
+            android:textSize="14sp"
+            android:text="Битрейт: —" />
 
         <SeekBar
             android:id="@+id/seekBitrate"

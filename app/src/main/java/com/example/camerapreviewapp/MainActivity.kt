@@ -7,9 +7,11 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.SurfaceHolder
+import android.view.View
 import android.widget.Button
 import android.widget.Toast
 import android.app.AlertDialog
+import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -24,6 +26,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
     private lateinit var openGlView: OpenGlView
     private lateinit var startStopButton: Button
     private lateinit var btnQuality: Button
+    private lateinit var btnBitrate: Button
+    private lateinit var bitratePanel: LinearLayout
     private lateinit var seekBitrate: SeekBar
     private lateinit var txtBitrate: TextView
     private lateinit var rtmpCamera2: RtmpCamera2
@@ -32,6 +36,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
     private var surfaceReady = false
     private val handler = Handler(Looper.getMainLooper())
     private var isChangingQuality = false
+    private var isBitratePanelVisible = false
 
     private val rtmpUrl = "rtmp://192.168.77.226:1935/live/stream" // замени IP при необходимости
 
@@ -57,8 +62,14 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         openGlView = findViewById(R.id.openGlView)
         startStopButton = findViewById(R.id.startStopButton)
         btnQuality = findViewById(R.id.btnQuality)
+        btnBitrate = findViewById(R.id.btnBitrate)
+        bitratePanel = findViewById(R.id.bitratePanel)
         seekBitrate = findViewById(R.id.seekBitrate)
         txtBitrate = findViewById(R.id.txtBitrate)
+
+        // Кнопка показа/скрытия панели битрейта
+        bitratePanel.visibility = View.GONE
+        btnBitrate.setOnClickListener { toggleBitratePanel() }
 
         // Инициализация слайдера битрейта
         val maxProgress = (maxBitrate - minBitrate) / 1000 // шаг 1 Кбит/с
@@ -102,6 +113,38 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         val mbps = bps / 1_000_000.0
         val text = if (mbps >= 1) String.format("Битрейт: %.1f Мбит/с", mbps) else String.format("Битрейт: %d Кбит/с", bps / 1000)
         txtBitrate.text = text
+    }
+
+    private fun toggleBitratePanel() {
+        if (isBitratePanelVisible) hideBitratePanel() else showBitratePanel()
+    }
+
+    private fun showBitratePanel() {
+        isBitratePanelVisible = true
+        bitratePanel.clearAnimation()
+        bitratePanel.visibility = View.VISIBLE
+        bitratePanel.alpha = 0f
+        // Ждём измерения высоты и анимируем "выползание"
+        bitratePanel.post {
+            val h = bitratePanel.height.coerceAtLeast(1)
+            bitratePanel.translationY = -h.toFloat()
+            bitratePanel.animate()
+                .translationY(0f)
+                .alpha(1f)
+                .setDuration(200)
+                .start()
+        }
+    }
+
+    private fun hideBitratePanel() {
+        isBitratePanelVisible = false
+        val h = bitratePanel.height.coerceAtLeast(1)
+        bitratePanel.animate()
+            .translationY(-h.toFloat())
+            .alpha(0f)
+            .setDuration(200)
+            .withEndAction { bitratePanel.visibility = View.GONE }
+            .start()
     }
 
     private fun applyBitrateLimit(newBitrate: Int) {
