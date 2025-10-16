@@ -1,18 +1,52 @@
-<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <androidx.camera.view.PreviewView
-        android:id="@+id/previewView"
+    <com.pedro.library.view.OpenGlView
+        android:id="@+id/openGlView"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
     <Button
-        android:id="@+id/streamButton"
+        android:id="@+id/startStopButton"
+        android:layout_width="231dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_margin="16dp"
+        android:text="Старт трансляции" />
+
+    <!-- Панель ограничения пропускной способности -->
+    <Button
+        android:id="@+id/btnQuality"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Начать трансляцию"
-        android:layout_alignParentBottom="true"
-        android:layout_centerHorizontal="true"
-        android:layout_marginBottom="16dp"/>
-</RelativeLayout>
+        android:layout_gravity="top|center_horizontal"
+        android:layout_margin="16dp"
+        android:text="Качество" />
+
+    <LinearLayout
+        android:id="@+id/bitratePanel"
+        android:layout_width="298dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:layout_margin="60dp"
+        android:background="#66000000"
+        android:orientation="vertical"
+        android:padding="12dp">
+
+        <TextView
+            android:id="@+id/txtBitrate"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Битрейт: —"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp" />
+
+        <SeekBar
+            android:id="@+id/seekBitrate"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+    </LinearLayout>
+</FrameLayout>

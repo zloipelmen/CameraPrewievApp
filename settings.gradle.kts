@@ -16,8 +16,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        maven(url = "https://jitpack.io")
     }
 }
-
+include(":app", ":libstreaming")
 rootProject.name = "CameraPreviewApp"
-include(":app")
