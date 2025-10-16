@@ -27,9 +27,13 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
     private lateinit var startStopButton: Button
     private lateinit var btnQuality: Button
     private lateinit var btnBitrate: Button
+    private lateinit var btnTx: Button
     private lateinit var bitratePanel: LinearLayout
+    private lateinit var txPanel: LinearLayout
     private lateinit var seekBitrate: SeekBar
+    private lateinit var seekTxLimit: SeekBar
     private lateinit var txtBitrate: TextView
+    private lateinit var txtTxLimit: TextView
     private lateinit var rtmpCamera2: RtmpCamera2
 
     private var isStreaming = false
@@ -37,6 +41,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
     private val handler = Handler(Looper.getMainLooper())
     private var isChangingQuality = false
     private var isBitratePanelVisible = false
+    private var isTxPanelVisible = false
 
     private val rtmpUrl = "rtmp://192.168.77.226:1935/live/stream" // замени IP при необходимости
 
@@ -54,6 +59,13 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
     private val DEFAULT_BITRATE = 2_500_000 // стартовое значение по умолчанию
     private var currentBitrate = DEFAULT_BITRATE
 
+    // Шейпер передачи (ограничение скорости отправки)
+    private val AUDIO_BITRATE = 128 * 1024 // 128 Кбит/с
+    private val minTxLimit = 300_000
+    private val maxTxLimit = 5_000_000
+    private val DEFAULT_TX_LIMIT = DEFAULT_BITRATE + AUDIO_BITRATE
+    private var currentTxLimit = DEFAULT_TX_LIMIT
+
     @SuppressLint("MissingInflatedId")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,13 +75,21 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         startStopButton = findViewById(R.id.startStopButton)
         btnQuality = findViewById(R.id.btnQuality)
         btnBitrate = findViewById(R.id.btnBitrate)
+        btnTx = findViewById(R.id.btnTx)
         bitratePanel = findViewById(R.id.bitratePanel)
+        txPanel = findViewById(R.id.txPanel)
         seekBitrate = findViewById(R.id.seekBitrate)
+        seekTxLimit = findViewById(R.id.seekTxLimit)
         txtBitrate = findViewById(R.id.txtBitrate)
+        txtTxLimit = findViewById(R.id.txtTxLimit)
 
         // Кнопка показа/скрытия панели битрейта
         bitratePanel.visibility = View.GONE
         btnBitrate.setOnClickListener { toggleBitratePanel() }
+
+        // Кнопка показа/скрытия панели шейпера передачи
+        txPanel.visibility = View.GONE
+        btnTx.setOnClickListener { toggleTxPanel() }
 
         // Инициализация слайдера битрейта
         val maxProgress = (maxBitrate - minBitrate) / 1000 // шаг 1 Кбит/с
@@ -86,6 +106,24 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
                 val progress = seekBar?.progress ?: 0
                 val bps = minBitrate + progress * 1000
                 applyBitrateLimit(bps)
+            }
+        })
+
+        // Инициализация слайдера шейпера передачи
+        val txMaxProgress = (maxTxLimit - minTxLimit) / 1000
+        seekTxLimit.max = txMaxProgress
+        seekTxLimit.progress = ((currentTxLimit - minTxLimit).coerceAtLeast(0)) / 1000
+        updateTxLabel(currentTxLimit)
+        seekTxLimit.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val bps = minTxLimit + progress * 1000
+                updateTxLabel(bps)
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                val progress = seekBar?.progress ?: 0
+                val bps = minTxLimit + progress * 1000
+                applyTxLimit(bps)
             }
         })
 
@@ -147,9 +185,49 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
             .start()
     }
 
+    // ------------ ПЕРЕДАЧА (шейпер) ----------------
+    private fun updateTxLabel(bps: Int) {
+        val mbps = bps / 1_000_000.0
+        val text = if (mbps >= 1) String.format("Передача: %.1f Мбит/с", mbps) else String.format("Передача: %d Кбит/с", bps / 1000)
+        txtTxLimit.text = text
+    }
+
+    private fun toggleTxPanel() {
+        if (isTxPanelVisible) hideTxPanel() else showTxPanel()
+    }
+
+    private fun showTxPanel() {
+        isTxPanelVisible = true
+        txPanel.clearAnimation()
+        txPanel.visibility = View.VISIBLE
+        txPanel.alpha = 0f
+        txPanel.post {
+            val h = txPanel.height.coerceAtLeast(1)
+            txPanel.translationY = -h.toFloat()
+            txPanel.animate()
+                .translationY(0f)
+                .alpha(1f)
+                .setDuration(200)
+                .start()
+        }
+    }
+
+    private fun hideTxPanel() {
+        isTxPanelVisible = false
+        val h = txPanel.height.coerceAtLeast(1)
+        txPanel.animate()
+            .translationY(-h.toFloat())
+            .alpha(0f)
+            .setDuration(200)
+            .withEndAction { txPanel.visibility = View.GONE }
+            .start()
+    }
+
     private fun applyBitrateLimit(newBitrate: Int) {
         val clamped = newBitrate.coerceIn(minBitrate, maxBitrate)
-        currentBitrate = clamped
+        // c учётом шейпера передачи
+        val target = clampToTxLimit(clamped)
+        currentBitrate = target
         if (isStreaming) {
             // Пытаемся изменить битрейт на лету через метод библиотеки, если он есть
             val method = rtmpCamera2.javaClass.methods.firstOrNull {
@@ -157,8 +235,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
             }
             if (method != null) {
                 try {
-                    method.invoke(rtmpCamera2, clamped)
-                    Toast.makeText(this, "Ограничение: ${clamped / 1000} Кбит/с", Toast.LENGTH_SHORT).show()
+                    method.invoke(rtmpCamera2, effectiveVideoBitrate())
+                    Toast.makeText(this, "Ограничение: ${effectiveVideoBitrate() / 1000} Кбит/с", Toast.LENGTH_SHORT).show()
                 } catch (_: Throwable) {
                     reprepareWithNewBitrate()
                 }
@@ -167,6 +245,37 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
             }
         }
         updateBitrateLabel(currentBitrate)
+    }
+
+    private fun applyTxLimit(newLimit: Int) {
+        val clamped = newLimit.coerceIn(minTxLimit, maxTxLimit)
+        currentTxLimit = clamped
+        if (isStreaming) {
+            val method = rtmpCamera2.javaClass.methods.firstOrNull {
+                it.name == "setVideoBitrateOnFly" && it.parameterTypes.size == 1
+            }
+            val targetVideo = effectiveVideoBitrate()
+            if (method != null) {
+                try {
+                    method.invoke(rtmpCamera2, targetVideo)
+                } catch (_: Throwable) {
+                    reprepareWithNewBitrate()
+                }
+            } else {
+                reprepareWithNewBitrate()
+            }
+        }
+        updateTxLabel(currentTxLimit)
+    }
+
+    private fun effectiveVideoBitrate(): Int {
+        val allowedVideo = (currentTxLimit - AUDIO_BITRATE).coerceAtLeast(minBitrate)
+        return currentBitrate.coerceAtMost(allowedVideo)
+    }
+
+    private fun clampToTxLimit(videoBps: Int): Int {
+        val allowedVideo = (currentTxLimit - AUDIO_BITRATE).coerceAtLeast(minBitrate)
+        return videoBps.coerceAtMost(allowedVideo)
     }
 
     private fun reprepareWithNewBitrate() {
@@ -178,7 +287,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         }
         val okV = rtmpCamera2.prepareVideo(
             currentQuality.w, currentQuality.h,
-            30, currentBitrate,
+            30, effectiveVideoBitrate(),
             2, 90
         )
         val okA = rtmpCamera2.prepareAudio(128 * 1024, 44100, true)
@@ -233,9 +342,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
     private fun startStream() {
         val okV = rtmpCamera2.prepareVideo(
             currentQuality.w, currentQuality.h,
-            30, currentBitrate,
-            2,  // I-кадр ~ каждые 2 сек
-            90  // 90 = портрет
+            30, effectiveVideoBitrate(),
+            2,  90  // 90 = портрет
         )
         val okA = rtmpCamera2.prepareAudio(128 * 1024, 44100, true)
         if (!okV || !okA) {
@@ -290,7 +398,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
 
         val okV = rtmpCamera2.prepareVideo(
             currentQuality.w, currentQuality.h,
-            30, currentBitrate,
+            30, effectiveVideoBitrate(),
             2, 90
         )
         val okA = rtmpCamera2.prepareAudio(128 * 1024, 44100, true)
